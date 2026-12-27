@@ -132,7 +132,8 @@ const BUILTIN_MODELS: Record<string, ModelConfig> = {
     base_url: 'https://openrouter.ai/api/v1',
     harness_model: 'deepseek/deepseek-v4.1-flash',
     pricing_key: 'openrouter/deepseek/deepseek-v4.1-flash-20260910',
-    args: { usage_cost: 'usd' },
+    max_turns: 21,
+    args: { usage_cost: 'usd', finalize_on_last_turn: true },
   },
   'claude-opus-5': {
     id: 'claude-opus-5',
