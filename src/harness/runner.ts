@@ -296,6 +296,13 @@ async function runOne(
     const promptPath = join(scratchDir, 'prompt.md');
     await writeFile(promptPath, prompt, 'utf8');
 
+    const reviewMaxTurns = o.config.review.max_turns;
+    let maxTurns = m.max_turns ?? reviewMaxTurns;
+    // A preset cap must not raise an existing lower review-wide limit.
+    if (o.config.preset !== null && reviewMaxTurns > 0 && maxTurns > 0) {
+      maxTurns = Math.min(maxTurns, reviewMaxTurns);
+    }
+
     const ctx: RunContext = {
       repoDir: o.repoDir,
       scratchDir,
@@ -309,7 +316,7 @@ async function runOne(
       providerKey: key,
       timeoutMs: (m.timeout_seconds ?? o.config.review.per_model_timeout_seconds) * 1000,
       budgetUsd,
-      maxTurns: m.max_turns ?? o.config.review.max_turns,
+      maxTurns,
     };
 
     log.info(`${modelLabel}: running via ${h.label} (${rt.harnessModel})`);

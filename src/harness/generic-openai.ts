@@ -530,10 +530,25 @@ export async function runGenericOpenAI(ctx: RunContext, signal?: AbortSignal): P
       break;
     }
 
+    const finalTurn = ctx.args['finalize_on_last_turn'] === true &&
+      ctx.maxTurns > 0 && turns === ctx.maxTurns - 1;
+    if (finalTurn) {
+      messages.push({
+        role: 'system',
+        content: `This is your final allowed turn. Submit your JSON review report now using write_file at ${ctx.findingsPath}, following the report schema in the review instructions. Use the evidence already collected. Include only verified findings and describe any unreviewed areas in the summary.`,
+      });
+    }
+
     const data = await chat(
       url,
       apiKey,
-      { model: ctx.model, messages, tools: TOOLS, tool_choice: 'auto', ...requestOptions(ctx.args) },
+      {
+        model: ctx.model,
+        messages,
+        tools: finalTurn ? TOOLS.filter((tool) => tool.function.name === 'write_file') : TOOLS,
+        tool_choice: finalTurn ? { type: 'function', function: { name: 'write_file' } } : 'auto',
+        ...requestOptions(ctx.args),
+      },
       remaining,
       diagnostics,
       signal,
@@ -597,6 +612,8 @@ export async function runGenericOpenAI(ctx: RunContext, signal?: AbortSignal): P
       log.debug(`generic-openai tool ${call.function.name} → ${result.length} bytes`);
       messages.push({ role: 'tool', tool_call_id: call.id, content: result });
     }
+
+    if (finalTurn && readReportSafely(ctx.findingsPath).report) break;
 
     if (ctx.maxTurns > 0 && turns >= ctx.maxTurns) {
       truncated = true;

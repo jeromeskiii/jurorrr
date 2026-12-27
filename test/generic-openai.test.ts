@@ -60,6 +60,50 @@ function completion(message: Record<string, unknown>): Response {
 }
 
 describe('generic OpenAI turn budget', () => {
+  it.each([1, 3])('finalizes a validated report within a %i-turn budget', async (maxTurns) => {
+    const ctx = context(maxTurns);
+    ctx.args = { finalize_on_last_turn: true, usage_cost: 'usd' };
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body));
+      const final = request.tool_choice?.function?.name === 'write_file';
+      return Response.json({
+        choices: [{ message: { content: null, tool_calls: [{
+          id: `call-${fetchMock.mock.calls.length}`,
+          type: 'function',
+          function: final
+            ? { name: 'write_file', arguments: JSON.stringify({ path: ctx.findingsPath, content: JSON.stringify(REPORT) }) }
+            : { name: 'list_dir', arguments: JSON.stringify({ path: '.' }) },
+        }] } }],
+        usage: { prompt_tokens: 10, completion_tokens: 2, cost: 0.001 },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await runGenericOpenAI(ctx);
+
+    expect(result.turns).toBe(maxTurns);
+    expect(result.truncated).toBe(false);
+    expect(result.report).toEqual(REPORT);
+    expect(result.reportedCostUsd).toBeCloseTo(maxTurns * 0.001);
+    const last = JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body));
+    expect(last.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(['write_file']);
+  });
+
+  it('keeps an invalid final report truncated', async () => {
+    const ctx = context(1);
+    ctx.args = { finalize_on_last_turn: true };
+    vi.stubGlobal('fetch', vi.fn(async () => completion({ content: null, tool_calls: [{
+      id: 'invalid-report', type: 'function', function: {
+        name: 'write_file', arguments: JSON.stringify({ path: ctx.findingsPath, content: 'invalid json' }),
+      },
+    }] })));
+
+    const result = await runGenericOpenAI(ctx);
+    expect(result.turns).toBe(1);
+    expect(result.report).toBeNull();
+    expect(result.truncated).toBe(true);
+  });
+
   it('reports the resolved model plus native usage, cache writes, and provider-charged cost', async () => {
     const ctx = context(0);
     ctx.providerKey = 'openrouter-key';

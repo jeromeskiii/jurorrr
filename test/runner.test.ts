@@ -105,6 +105,54 @@ describe('runHarness lifecycle', () => {
 });
 
 describe('starter fan-out', () => {
+  it.each([
+    { reviewMaxTurns: 0, expectedTurns: [22, 21] },
+    { reviewMaxTurns: 9, expectedTurns: [9, 9] },
+  ])('limits DeepSeek while honoring review.max_turns=$reviewMaxTurns', async ({ reviewMaxTurns, expectedTurns }) => {
+    const repoDir = mkdtempSync(join(tmpdir(), 'juror-starter-repo-'));
+    const scratchRoot = mkdtempSync(join(tmpdir(), 'juror-starter-scratch-'));
+    dirs.push(repoDir, scratchRoot);
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      const { messages } = JSON.parse(String(init?.body)) as { messages: unknown[] };
+      // Two initial messages, then an assistant message and tool result per completed turn.
+      const turn = 1 + (messages.length - 2) / 2;
+      const message = turn < 22
+        ? { content: null, tool_calls: [{
+            id: `list-${turn}`,
+            type: 'function',
+            function: { name: 'list_dir', arguments: JSON.stringify({ path: '.' }) },
+          }] }
+        : { content: 'Done.' };
+      return Response.json({ choices: [{ message }], usage: { prompt_tokens: 100, completion_tokens: 10 } });
+    }));
+
+    const config = applyReviewPreset(defaultConfig(), 'starter');
+    config.review.max_turns = reviewMaxTurns;
+    const runs = await fanOut({
+      config,
+      diff: {
+        patch: '',
+        files: [],
+        baseSha: 'b'.repeat(40),
+        headSha: 'a'.repeat(40),
+        sinceSha: null,
+        totalAdditions: 0,
+        totalDeletions: 0,
+        ignoredPaths: [],
+        truncated: false,
+      },
+      repoDir,
+      scratchRoot,
+      promptTemplate: 'Review the repository.',
+      promptVars: {},
+      pricing: loadPricing(),
+      secrets: { JUROR_OPENROUTER_API_KEY: 'test-only' },
+    });
+
+    expect(runs.map((run) => run.result?.turns)).toEqual(expectedTurns);
+    expect(runs.map((run) => run.result?.truncated)).toEqual([reviewMaxTurns > 0, true]);
+  });
+
   it('runs two isolated model families with one key and keeps charged cost per model', async () => {
     const repoDir = mkdtempSync(join(tmpdir(), 'juror-starter-repo-'));
     const scratchRoot = mkdtempSync(join(tmpdir(), 'juror-starter-scratch-'));

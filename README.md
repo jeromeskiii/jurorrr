@@ -122,6 +122,10 @@ The optional `starter` preset uses one `JUROR_OPENROUTER_API_KEY` to reach two m
 npx juror-ai init --preset starter --set-secrets
 ```
 
+The starter preset caps DeepSeek V4.1 Flash at 21 turns per run and reserves the final
+turn for submitting its report from the evidence collected. A lower
+`review.max_turns` setting still applies to the initial review.
+
 </details>
 
 ---
